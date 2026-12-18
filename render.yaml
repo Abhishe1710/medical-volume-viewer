@@ -1,0 +1,18 @@
+# Render Blueprint: one free Docker web service built from the root Dockerfile.
+services:
+  - type: web
+    name: medical-volume-viewer
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "7860"
+      # Keep memory well under the free instance's 512 MB.
+      - key: CACHE_MB
+        value: "96"
+      - key: MAX_UPLOAD_MB
+        value: "60"
+      - key: UPLOAD_SLOTS
+        value: "1"

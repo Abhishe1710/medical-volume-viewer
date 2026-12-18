@@ -1,0 +1,12 @@
+{
+  "name": "medical-volume-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "scripts": { "dev": "next dev", "build": "next build --webpack", "start": "next start", "typecheck": "tsc --noEmit" },
+  "dependencies": { "next": "16.4.6", "react": "19.3.1", "react-dom": "19.3.1", "three": "0.183.2" },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.2.2", "tailwindcss": "4.2.2", "typescript": "5.9.3",
+    "@types/node": "22.19.15", "@types/react": "19.3.3", "@types/react-dom": "19.3.0", "@types/three": "0.183.1"
+  }
+}

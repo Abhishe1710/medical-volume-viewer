@@ -1,0 +1,11 @@
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+backend/data/
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts
+**/*.tsbuildinfo
+._*
+.DS_Store
+Claude outputs/
