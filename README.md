@@ -30,6 +30,13 @@ Explore CT and MR scans in axial, sagittal, coronal, and interactive 3D views. T
     +-- SciPy / skimage  --> preview isosurface in RAS millimeters
 ```
 
+## Sample scans
+
+- **Brain MRI (default):** the MNI ICBM152 2009 nonlinear symmetric T1 template, an average of real MRI scans. The Docker build copies it out of the `nilearn` wheel with `backend/scripts/fetch_sample_mri.py`; `nilearn` itself is not installed. Template © 1993–2009 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.
+- **CT phantom:** the deterministic synthetic head phantom described above.
+
+The viewer opens the MRI sample automatically. Default 3D surfaces for both samples are computed in the background at startup and cached, so the 3D view appears quickly even on small hosts.
+
 ## Docker quickstart
 
 With the Docker engine and Compose v2 running, start the stack from the repository root.
@@ -84,7 +91,7 @@ python scripts/generate_sample_scan.py --output data/sample_phantom.nii.gz
 | Method and path | Input and response |
 | --- | --- |
 | `GET /api/health` | Readiness after the phantom has loaded |
-| `GET /api/sample` | Phantom identifier, dimensions, spacing, modality, units, intensity range, and display defaults |
+| `GET /api/sample?name=mri\|phantom` | Sample identifier, dimensions, spacing, modality, units, intensity range, and display defaults. `mri` returns 404 when the MRI sample was not bundled. |
 | `POST /api/upload` | Multipart field `files`, repeated for DICOM stacks. Returns scan metadata with HTTP 201. |
 | `GET /api/slice/{scan_id}/{axis}/{index}` | Returns a grayscale PNG at the zero-based index for `axial`, `sagittal`, or `coronal`. The `level` and `width` query parameters are optional. |
 | `GET /api/mesh/{scan_id}` | Optional `threshold` and `format=json\|binary`. JSON contains indexed triangles and vertices in RAS millimeters. |

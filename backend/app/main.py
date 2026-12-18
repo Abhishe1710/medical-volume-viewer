@@ -1,4 +1,5 @@
 from collections import OrderedDict
+from dataclasses import replace
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,8 +10,11 @@ from uuid import uuid4
 import asyncio
 import os
 
+import numpy as np
+
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
+from skimage.filters import threshold_otsu
 from starlette.datastructures import UploadFile
 from starlette.concurrency import run_in_threadpool
 
@@ -63,6 +67,37 @@ class ScanCache:
         raise HTTPException(404, "Scan expired or was not found. Load it again.")
 
 
+class MeshCache:
+    """Small LRU of encoded sample meshes keyed by (scan id, threshold)."""
+
+    def __init__(self, limit=16):
+        self.items: OrderedDict[tuple[str, float], bytes] = OrderedDict()
+        self.limit = limit
+        self.lock = Lock()
+
+    def get(self, key):
+        with self.lock:
+            value = self.items.pop(key, None)
+            if value is not None:
+                self.items[key] = value
+            return value
+
+    def put(self, key, value):
+        with self.lock:
+            self.items[key] = value
+            while len(self.items) > self.limit:
+                self.items.popitem(last=False)
+
+
+def sample_mesh(app, scan_id, volume, threshold):
+    key = (scan_id, float(threshold))
+    cached = app.state.mesh_cache.get(key)
+    if cached is None:
+        cached = mesh_binary(*surface_mesh(volume, threshold))
+        app.state.mesh_cache.put(key, cached)
+    return cached
+
+
 @asynccontextmanager
 async def lifespan(app):
     path = Path(os.getenv("SAMPLE_PATH", "data/sample_phantom.nii.gz"))
@@ -73,7 +108,19 @@ async def lifespan(app):
     focus = sample_focus(path)
     if focus and all(i < n for i, n in zip(focus, app.state.sample_metadata["dimensions"], strict=True)):
         app.state.sample_metadata["initial_slices"] = focus
+    app.state.samples = {"sample-phantom": (app.state.sample, app.state.sample_metadata)}
+    mri_path = Path(os.getenv("MRI_SAMPLE_PATH", "data/sample_mri.nii.gz"))
+    if mri_path.is_file():
+        try:
+            mri = replace(load_scan([mri_path]), modality="MR", units="Intensity")
+            metadata = mri.metadata("sample-mri")
+            # Otsu separates head from background, so the default 3D view shows the outer brain surface.
+            metadata["threshold"] = float(threshold_otsu(mri.data[::2, ::2, ::2]))
+            app.state.samples["sample-mri"] = (mri, metadata)
+        except (ScanError, ValueError) as exc:
+            print(f"MRI sample unavailable: {exc}")
     app.state.cache = ScanCache()
+    app.state.mesh_cache = MeshCache()
     app.state.mesh_slots = BoundedSemaphore(2)
     app.state.upload_slots = asyncio.Semaphore(int(os.getenv("UPLOAD_SLOTS", "2")))
 
@@ -83,12 +130,22 @@ async def lifespan(app):
             with app.state.cache.lock:
                 app.state.cache.expire(monotonic())
 
+    async def warm_meshes():
+        # Pre-compute default sample surfaces so the first visitor on a slow host sees 3D immediately.
+        for scan_id, (volume, metadata) in app.state.samples.items():
+            try:
+                await asyncio.to_thread(sample_mesh, app, scan_id, volume, metadata["threshold"])
+            except ScanError as exc:
+                print(f"Surface warm-up skipped for {scan_id}: {exc}")
+
     cleanup = asyncio.create_task(prune())
+    warm = asyncio.create_task(warm_meshes())
     try:
         yield
     finally:
         cleanup.cancel()
-        await asyncio.gather(cleanup, return_exceptions=True)
+        warm.cancel()
+        await asyncio.gather(cleanup, warm, return_exceptions=True)
 
 
 app = FastAPI(title="Medical Volume Viewer", lifespan=lifespan)
@@ -103,8 +160,8 @@ async def private_responses(request, call_next):
 
 
 def volume_for(request, scan_id):
-    if scan_id == "sample-phantom":
-        return request.app.state.sample
+    if scan_id in request.app.state.samples:
+        return request.app.state.samples[scan_id][0]
     return request.app.state.cache.get(scan_id)
 
 
@@ -114,8 +171,11 @@ def health():
 
 
 @app.get("/api/sample")
-def sample(request: Request):
-    return request.app.state.sample_metadata
+def sample(request: Request, name: Literal["phantom", "mri"] = "phantom"):
+    entry = request.app.state.samples.get(f"sample-{name}")
+    if entry is None:
+        raise HTTPException(404, "This sample scan is not available on this server.")
+    return entry[1]
 
 
 def decode_upload(files):
@@ -176,10 +236,16 @@ def mesh(
     format: Literal["json", "binary"] = "json",
 ):
     volume = volume_for(request, scan_id)
+    if format == "binary" and scan_id in request.app.state.samples and np.isfinite(threshold):
+        cached = request.app.state.mesh_cache.get((scan_id, float(threshold)))
+        if cached is not None:
+            return Response(cached, media_type="application/octet-stream")
     slots = request.app.state.mesh_slots
     if not slots.acquire(blocking=False):
         raise HTTPException(503, "Surface workers are busy. Try again shortly.")
     try:
+        if format == "binary" and scan_id in request.app.state.samples:
+            return Response(sample_mesh(request.app, scan_id, volume, threshold), media_type="application/octet-stream")
         vertices, faces = surface_mesh(volume, threshold)
         if format == "binary":
             return Response(mesh_binary(vertices, faces), media_type="application/octet-stream")

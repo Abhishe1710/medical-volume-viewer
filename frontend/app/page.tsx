@@ -122,7 +122,7 @@ export default function Home() {
   const input = useRef<HTMLInputElement>(null);
   const loading = useRef(false);
 
-  async function openScan(files?: File[]) {
+  async function openScan(files?: File[], sample: "phantom" | "mri" = "mri") {
     if (loading.current) return;
     loading.current = true;
     setBusy(true);
@@ -134,7 +134,11 @@ export default function Home() {
         files.forEach((file) => form.append("files", file));
         response = await api("/api/upload", { method: "POST", body: form });
       } else {
-        response = await api("/api/sample");
+        response = await api(`/api/sample?name=${sample}`).catch((failure) => {
+          // Fall back to the CT phantom when the MRI sample was not bundled into this build.
+          if (sample === "mri") return api("/api/sample?name=phantom");
+          throw failure;
+        });
       }
       setScan(await response.json());
     } catch (failure) {
@@ -144,6 +148,9 @@ export default function Home() {
       setBusy(false);
     }
   }
+
+  // Open the showcase scan immediately so first-time visitors see images without clicking.
+  useEffect(() => { void openScan(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
@@ -157,7 +164,8 @@ export default function Home() {
       <div className="actions">
         <input type="file" ref={input} multiple accept=".nii,.nii.gz,.dcm" onChange={onFiles} hidden />
         <button className="button" type="button" disabled={busy} onClick={() => input.current?.click()}>Upload scan</button>
-        <button className="button primary" type="button" disabled={busy} onClick={() => void openScan()}>Load Sample CT Phantom</button>
+        <button className="button" type="button" disabled={busy} onClick={() => void openScan(undefined, "phantom")}>CT Phantom</button>
+        <button className="button primary" type="button" disabled={busy} onClick={() => void openScan(undefined, "mri")}>Load Sample Brain MRI</button>
       </div>
     </header>
     {error && <p role="alert" className="feedback error">{error}</p>}
@@ -165,7 +173,7 @@ export default function Home() {
     {scan ? <Viewer key={scan.scan_id} scan={scan} /> :
       <div className="empty">
         <h2>Open a CT or MR scan</h2>
-        <p>Upload one NIfTI file or select the DICOM files from a single series.</p>
+        <p>Load the sample brain MRI (MNI152 template), the synthetic CT phantom, or upload one NIfTI file / one DICOM series.</p>
       </div>}
     <p className="notice">
       Public demo for research and education only. Not for clinical use. Upload de-identified scans only;

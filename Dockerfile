@@ -33,7 +33,7 @@ COPY --chown=user start.sh .
 RUN chmod +x start.sh && mkdir -p backend/data && chown user /home/user/app backend backend/data
 
 USER user
-RUN cd backend && python scripts/generate_sample_scan.py
+RUN cd backend && python scripts/generate_sample_scan.py && python scripts/fetch_sample_mri.py
 
 EXPOSE 7860
 CMD ["./start.sh"]
