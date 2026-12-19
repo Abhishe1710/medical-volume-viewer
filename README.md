@@ -1,15 +1,6 @@
----
-title: Real-Time 3D Medical Volume Viewer
-emoji: 🩻
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
-short_description: CT/MR viewer with axial, sagittal, coronal and 3D views
----
-
 # Real-Time 3D Medical Volume Viewer
+
+Web viewer for CT and MR scans (DICOM, NIfTI) with synchronized axial, sagittal and coronal slices and an interactive 3D surface. FastAPI + pydicom/nibabel backend, Next.js + Three.js frontend, packaged with Docker. Built as a personal project by [Abhishek Kumar](https://abhishe1710.github.io).
 
 Explore CT and MR scans in axial, sagittal, coronal, and interactive 3D views. The application runs locally. Its deterministic synthetic CT phantom includes a modeled skull and jaw, teeth, cervical vertebrae, orbital and sinus cavities, brain ventricles, and a high-contrast lesion.
 
@@ -54,10 +45,6 @@ Stop the stack with `docker compose down`.
 ## Render (free)
 
 `render.yaml` deploys the root `Dockerfile` as one free web service. In Render, choose **New > Blueprint** and select this repository. The blueprint lowers the scan cache to 96 MB, uploads to 60 MB, and runs one upload at a time so the service stays within 512 MB of RAM. Free services sleep after 15 idle minutes, so the first request after a pause takes about a minute.
-
-## Hugging Face Spaces
-
-The root `Dockerfile` builds one container for [Hugging Face Spaces](https://huggingface.co/docs/hub/spaces-sdks-docker). It runs FastAPI on `127.0.0.1:8000` and serves the Next.js app on port `7860`, which the Space exposes. The YAML block at the top of this README configures the Space. The public demo shows a notice asking visitors to upload only de-identified scans.
 
 ## Local development
 
@@ -111,7 +98,3 @@ curl -o surface.json 'http://localhost:3001/api/mesh/sample-phantom?threshold=30
 - Volumes are normalized to RAS axes. Oblique stacks are linearly resampled for anatomical planes, while PNGs are displayed with the physical aspect ratio. Marching cubes uses a preview grid with a longest axis of up to 96 samples, so small features may be omitted from the surface.
 - Upload requests require `Content-Length` and are limited to 160 MiB including multipart overhead. Each scan is limited to 1,024 files, 32 Mi voxels, and 1,024 voxels per axis. The process-local cache is capped at 512 MiB and 64 uploads, with a 30-minute idle expiry and least-recently-used eviction. Keep one API worker per instance. Restarting clears uploaded scans. Upload spools and temporary decoding files are removed when processing ends.
 - Compose publishes only the viewer, on the loopback interface. The application has no authentication and is designed for local research, education, and engineering evaluation with de-identified scans. Clinical diagnosis requires independent validation. Shared deployments require authenticated access, TLS, and a data handling policy appropriate to the deployment.
-
-## Demo GIF
-
-The phantom workflow recording is reserved for `docs/demo.gif`.
